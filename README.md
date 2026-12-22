@@ -34,7 +34,7 @@ Today an associate does this with a spreadsheet, or nobody does it. It is a near
 
 ## The decisions that mattered
 
-**The schema is the contract, not the prompt.** The API route exposes a single tool, `emit_obligation_register`, and `tool_choice` forces the model to call it. There is no free-form text to parse and no "please return valid JSON" plea in the prompt. Output is validated against a Zod schema before it reaches the client; a schema failure returns a 502 rather than a quietly degraded row.
+**The schema is the contract, not the prompt.** The API route sends the register schema as a structured output format (`output_config.format`), so the model's answer has to match it. There is no free-form text to parse and no "please return valid JSON" plea in the prompt. Output is validated against a Zod schema before it reaches the client; a schema failure returns a 502 rather than a quietly degraded row.
 
 **Flag, don't guess.** The system prompt forbids inventing a deadline, owner, or threshold. Missing values are written as the sentinel `REVIEW` with a note saying why. That trades apparent completeness for the only property that matters here: you can tell the difference between "there is no obligation" and "the model could not tell."
 
@@ -84,7 +84,7 @@ npm run dev
 | Variable | Required | Purpose |
 |---|---|---|
 | `ANTHROPIC_API_KEY` | yes | Extraction. |
-| `ANTHROPIC_MODEL` | no | Defaults to `claude-opus-4-8`. Set `claude-sonnet-4-6` for cheaper, faster runs. |
+| `ANTHROPIC_MODEL` | no | Defaults to `claude-opus-5-5`. Set `claude-sonnet-5-5` for cheaper, faster runs. |
 | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | for the gate | Verification codes, registrations, and per-user document counts. |
 | `RESEND_API_KEY`, `ACCESS_EMAIL_FROM` | for the gate | Delivers the 6-digit access code. |
 | `SESSION_SECRET` | recommended | Signs the session cookie. Falls back to `ANTHROPIC_API_KEY`, which works but means rotating the key logs everyone out. |
@@ -126,7 +126,8 @@ components/
 lib/
   session.ts                  Web Crypto HMAC session cookie, shared by Edge middleware and Node routes
   leads.ts                    Redis: verification codes, registrations, per-user document counter
-  prompt.ts                   System prompt and emit_obligation_register tool schema
+  prompt.ts                   System prompt and output schema
+  extraction.ts               Model names, request and response handling
   schema.ts                   Zod schema, lenient coercion, upsert key, review-row test
   taxonomy.ts                 Closed vocabularies: obligation types, frequencies, entity layers
   compendium.ts               MFN comparison, including LP-favorable direction per type

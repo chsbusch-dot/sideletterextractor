@@ -1,8 +1,7 @@
 # Side-letter-extractor
 
 Next.js 15 app that extracts LP side-letter obligations into a standardized
-register via the Anthropic API (`/api/extract`, `tool_use`-forced structured
-output). Live at **sideletters.ectotropy.com** (Vercel project
+register via the Anthropic API (`/api/extract`, structured outputs). Live at **sideletters.ectotropy.com** (Vercel project
 `sideletterextractor`, auto-deploys `main`). Being productized as a paid
 self-serve tool under the Ectotropy studio brand.
 
@@ -35,8 +34,8 @@ npm ci && npm run lint && npm run typecheck && npm test && npm run build
 - **Secrets live in Bitwarden Secrets Manager**, never in files or code.
   `scripts/env-pull.sh` hydrates `.env.local`; `scripts/env-push-vercel.sh`
   upserts Vercel env vars. `.env.example` documents the required names.
-- **Model config:** extraction defaults to `claude-opus-4-8` with automatic
-  fallback to `claude-sonnet-4-6` on 529 overloads (`app/api/extract/route.ts`).
+- **Model config:** extraction defaults to `claude-opus-5-5` with automatic
+  fallback to `claude-sonnet-5-5` on 529 overloads (`lib/extraction.ts`).
 - **Billing:** free per-email quota (`lib/leads.ts`, default 2) is consumed
   first, then paid credits (`lib/billing.ts`; prices in `lib/pricing.ts` —
   $19/document, $120/10). A document is consumed before extraction and
