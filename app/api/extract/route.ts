@@ -7,17 +7,18 @@ import { formatUsd, PACKS } from '@/lib/pricing';
 import { rateLimit, requestIp } from '@/lib/ratelimit';
 import { sessionFromRequest } from '@/lib/session';
 import {
-  EXTRACTION_TOOL,
-  SYSTEM_PROMPT,
-  USER_PROMPT_PDF_INTRO,
-  USER_PROMPT_TEXT,
-} from '@/lib/prompt';
+  buildExtractionRequest,
+  DEFAULT_MODEL,
+  FALLBACK_MODEL,
+  readExtraction,
+} from '@/lib/extraction';
+import { USER_PROMPT_PDF_INTRO, USER_PROMPT_TEXT } from '@/lib/prompt';
 
 export const runtime = 'nodejs';
 export const maxDuration = 180;
 
-const DEFAULT_MODEL = 'claude-opus-4-8';
-const FALLBACK_MODEL = 'claude-sonnet-4-6';
+// Stop before Vercel kills the function at maxDuration, so the credit is refunded.
+const MODEL_DEADLINE_MS = 165_000;
 const MAX_TEXT_LEN = 250_000;
 const MAX_PDF_BASE64_BYTES = 22 * 1024 * 1024;
 
@@ -160,15 +161,18 @@ export async function POST(req: Request) {
     });
   }
 
+  const deadline = AbortSignal.timeout(MODEL_DEADLINE_MS);
   const callModel = (m: string) =>
-    client.messages.create({
-      model: m,
-      max_tokens: 16_384,
-      system: SYSTEM_PROMPT,
-      tools: [EXTRACTION_TOOL],
-      tool_choice: { type: 'tool', name: EXTRACTION_TOOL.name },
-      messages: [{ role: 'user', content: userContent }],
-    });
+    client.messages
+      .stream(buildExtractionRequest(m, userContent), { signal: deadline })
+      .finalMessage();
+  const timedOut = () =>
+    fail(
+      NextResponse.json(
+        { error: 'The extraction took too long and was stopped. Try again.' },
+        { status: 504 }
+      )
+    );
 
   let response;
   let modelUsed = primaryModel;
@@ -176,12 +180,14 @@ export async function POST(req: Request) {
   try {
     response = await callModel(primaryModel);
   } catch (err) {
+    if (deadline.aborted) return timedOut();
     if (isOverload(err) && primaryModel !== FALLBACK_MODEL) {
       try {
         response = await callModel(FALLBACK_MODEL);
         modelUsed = FALLBACK_MODEL;
         fellBack = true;
       } catch (err2) {
+        if (deadline.aborted) return timedOut();
         const message = err2 instanceof Error ? err2.message : 'Unknown Anthropic error.';
         return fail(
           NextResponse.json(
@@ -209,27 +215,19 @@ export async function POST(req: Request) {
     }
   }
 
-  const toolUse = response.content.find(
-    (block): block is Extract<typeof block, { type: 'tool_use' }> =>
-      block.type === 'tool_use' && block.name === EXTRACTION_TOOL.name
-  );
-  if (!toolUse) {
-    return fail(
-      NextResponse.json(
-        { error: 'Model did not call the extraction tool. Try again.' },
-        { status: 502 }
-      )
-    );
+  const output = readExtraction(response);
+  if (!output.ok) {
+    return fail(NextResponse.json({ error: output.error }, { status: 502 }));
   }
 
-  const parsed = ExtractionResultSchema.safeParse(toolUse.input);
+  const parsed = ExtractionResultSchema.safeParse(output.data);
   if (!parsed.success) {
     return fail(
       NextResponse.json(
         {
           error: 'Model output failed schema validation.',
           details: parsed.error.flatten(),
-          raw: toolUse.input,
+          raw: output.data,
         },
         { status: 502 }
       )

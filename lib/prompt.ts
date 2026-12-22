@@ -36,7 +36,7 @@ Classification rules:
 - Prefer the most specific type. A fee rebate that is MFN-eligible is fee_offset with mfn_flag = Y, not mfn.
 
 Output:
-- Call the emit_obligation_register tool exactly once with the full set of rows for this document.
+- Return the full set of rows for this document in the obligations array.
 - Preserve exact figures, thresholds, and dates as written; never round.
 - Owners are accountable functions (Fund Controller, IR, GC, Tax, Deal team, CFO, LPAC). Use REVIEW if not inferable.
 
@@ -62,180 +62,179 @@ export const USER_PROMPT_PDF_INTRO = (lpaProvided: boolean) =>
 
 For every row, populate source_page (the 1-indexed PDF page on which the clause appears) and source_excerpt (a short verbatim quote of the clause, suitable for highlighting in the PDF).`;
 
-export const EXTRACTION_TOOL = {
-  name: 'emit_obligation_register',
-  description:
-    'Emit the full standardized obligation register for the provided side letter. Call exactly once.',
-  input_schema: {
-    type: 'object' as const,
-    properties: {
-      obligations: {
-        type: 'array',
-        description: 'One row per distinct obligation, right, restriction, or notice requirement.',
-        items: {
-          type: 'object',
-          properties: {
-            lp_name: {
-              type: 'string',
-              description: 'LP legal name. Same value on every row from this document.',
-            },
-            fund: {
-              type: 'string',
-              description: 'Fund or GP entity the obligation runs against.',
-            },
-            clause_ref: {
-              type: 'string',
-              description:
-                'Clause number (e.g., "§3", "Section 2(a)") or short anchor phrase if the document is not numbered.',
-            },
-            obligation_type: {
-              type: 'string',
-              enum: [
-                'mfn',
-                'reporting',
-                'fee_offset',
-                'co_investment',
-                'excuse_exclusion',
-                'lpac',
-                'consent_approval',
-                'concentration_limit',
-                'leverage_restriction',
-                'related_party',
-                'notice',
-                'transfer_liquidity',
-                'confidentiality',
-                'regulatory',
-                'other',
-              ],
-            },
-            obligation_summary: {
-              type: 'string',
-              description: 'Plain-language statement of what is owed and by whom.',
-            },
-            trigger: {
-              type: 'string',
-              description:
-                'Event that activates the obligation. Empty string for standing obligations.',
-            },
-            frequency: {
-              type: 'string',
-              enum: ['one-time', 'quarterly', 'annual', 'event-driven', 'standing', 'REVIEW'],
-            },
-            deadline: {
-              type: 'string',
-              description:
-                'Absolute date, relative rule (e.g., "45 days after quarter-end"), "Continuous", "Ongoing", or "REVIEW".',
-            },
-            owner: {
-              type: 'string',
-              description:
-                'Accountable function (Fund Controller, IR, GC, Tax, Deal team, CFO, LPAC) or "REVIEW".',
-            },
-            mfn_flag: { type: 'string', enum: ['Y', 'N'] },
-            consent_flag: { type: 'string', enum: ['Y', 'N'] },
-            notes: {
-              type: 'string',
-              description:
-                'Ambiguities, thresholds, carve-outs, or "other"-type explanations. Empty string if none.',
-            },
-            source_page: {
-              type: ['integer', 'null'],
-              description: '1-indexed PDF page where the clause appears. Null if text-only input.',
-            },
-            source_excerpt: {
-              type: 'string',
-              description:
-                'Short verbatim quote of the clause text (max ~300 chars), used to highlight in the PDF viewer.',
-            },
-            confidence: {
-              type: 'number',
-              description: 'Self-reported confidence in this row, 0–1.',
-            },
-            confidence_rationale: {
-              type: 'string',
-              description: 'One short sentence explaining the confidence score.',
-            },
-            carveouts: {
-              type: 'array',
-              items: { type: 'string' },
-              description:
-                'Exceptions that NARROW this obligation. One short sentence each. Empty array if none.',
-            },
-            conditions: {
-              type: 'array',
-              items: { type: 'string' },
-              description:
-                'Prerequisites that must HOLD for the obligation to apply. One short sentence each. Empty array if none.',
-            },
-            thresholds: {
-              type: 'array',
-              items: {
-                type: 'object',
-                properties: {
-                  kind: { type: 'string' },
-                  value: { type: 'string' },
-                  unit: { type: 'string' },
-                },
-                required: ['kind', 'value', 'unit'],
-              },
-              description:
-                'Numeric thresholds tied to this obligation (e.g., concentration %, commitment floor, lookback days).',
-            },
-            lpa_section_ref: {
-              type: 'string',
-              description:
-                'LPA section that this side-letter provision modifies or relies on. Empty if standalone.',
-            },
-            entity_layer: {
-              type: 'string',
-              enum: [
-                'main_fund',
-                'master_fund',
-                'onshore_feeder',
-                'offshore_feeder',
-                'parallel_vehicle',
-                'aiv',
-                'blocker',
-                'co_invest_vehicle',
-                'sma',
-                'multiple',
-                'unspecified',
-              ],
-              description:
-                'Fund-structure entity layer this obligation applies to. Default to main_fund or unspecified if not stated.',
-            },
-            entity_rationale: {
-              type: 'string',
-              description: 'Brief justification for the entity_layer choice.',
-            },
+// Sent as output_config.format, so every object needs additionalProperties: false.
+export const EXTRACTION_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    obligations: {
+      type: 'array',
+      description: 'One row per distinct obligation, right, restriction, or notice requirement.',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          lp_name: {
+            type: 'string',
+            description: 'LP legal name. Same value on every row from this document.',
           },
-          required: [
-            'lp_name',
-            'fund',
-            'clause_ref',
-            'obligation_type',
-            'obligation_summary',
-            'trigger',
-            'frequency',
-            'deadline',
-            'owner',
-            'mfn_flag',
-            'consent_flag',
-            'notes',
-            'source_page',
-            'source_excerpt',
-            'confidence',
-            'confidence_rationale',
-            'carveouts',
-            'conditions',
-            'thresholds',
-            'lpa_section_ref',
-            'entity_layer',
-            'entity_rationale',
-          ],
+          fund: {
+            type: 'string',
+            description: 'Fund or GP entity the obligation runs against.',
+          },
+          clause_ref: {
+            type: 'string',
+            description:
+              'Clause number (e.g., "§3", "Section 2(a)") or short anchor phrase if the document is not numbered.',
+          },
+          obligation_type: {
+            type: 'string',
+            enum: [
+              'mfn',
+              'reporting',
+              'fee_offset',
+              'co_investment',
+              'excuse_exclusion',
+              'lpac',
+              'consent_approval',
+              'concentration_limit',
+              'leverage_restriction',
+              'related_party',
+              'notice',
+              'transfer_liquidity',
+              'confidentiality',
+              'regulatory',
+              'other',
+            ],
+          },
+          obligation_summary: {
+            type: 'string',
+            description: 'Plain-language statement of what is owed and by whom.',
+          },
+          trigger: {
+            type: 'string',
+            description:
+              'Event that activates the obligation. Empty string for standing obligations.',
+          },
+          frequency: {
+            type: 'string',
+            enum: ['one-time', 'quarterly', 'annual', 'event-driven', 'standing', 'REVIEW'],
+          },
+          deadline: {
+            type: 'string',
+            description:
+              'Absolute date, relative rule (e.g., "45 days after quarter-end"), "Continuous", "Ongoing", or "REVIEW".',
+          },
+          owner: {
+            type: 'string',
+            description:
+              'Accountable function (Fund Controller, IR, GC, Tax, Deal team, CFO, LPAC) or "REVIEW".',
+          },
+          mfn_flag: { type: 'string', enum: ['Y', 'N'] },
+          consent_flag: { type: 'string', enum: ['Y', 'N'] },
+          notes: {
+            type: 'string',
+            description:
+              'Ambiguities, thresholds, carve-outs, or "other"-type explanations. Empty string if none.',
+          },
+          source_page: {
+            type: ['integer', 'null'],
+            description: '1-indexed PDF page where the clause appears. Null if text-only input.',
+          },
+          source_excerpt: {
+            type: 'string',
+            description:
+              'Short verbatim quote of the clause text (max ~300 chars), used to highlight in the PDF viewer.',
+          },
+          confidence: {
+            type: 'number',
+            description: 'Self-reported confidence in this row, 0–1.',
+          },
+          confidence_rationale: {
+            type: 'string',
+            description: 'One short sentence explaining the confidence score.',
+          },
+          carveouts: {
+            type: 'array',
+            items: { type: 'string' },
+            description:
+              'Exceptions that NARROW this obligation. One short sentence each. Empty array if none.',
+          },
+          conditions: {
+            type: 'array',
+            items: { type: 'string' },
+            description:
+              'Prerequisites that must HOLD for the obligation to apply. One short sentence each. Empty array if none.',
+          },
+          thresholds: {
+            type: 'array',
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              properties: {
+                kind: { type: 'string' },
+                value: { type: 'string' },
+                unit: { type: 'string' },
+              },
+              required: ['kind', 'value', 'unit'],
+            },
+            description:
+              'Numeric thresholds tied to this obligation (e.g., concentration %, commitment floor, lookback days).',
+          },
+          lpa_section_ref: {
+            type: 'string',
+            description:
+              'LPA section that this side-letter provision modifies or relies on. Empty if standalone.',
+          },
+          entity_layer: {
+            type: 'string',
+            enum: [
+              'main_fund',
+              'master_fund',
+              'onshore_feeder',
+              'offshore_feeder',
+              'parallel_vehicle',
+              'aiv',
+              'blocker',
+              'co_invest_vehicle',
+              'sma',
+              'multiple',
+              'unspecified',
+            ],
+            description:
+              'Fund-structure entity layer this obligation applies to. Default to main_fund or unspecified if not stated.',
+          },
+          entity_rationale: {
+            type: 'string',
+            description: 'Brief justification for the entity_layer choice.',
+          },
         },
+        required: [
+          'lp_name',
+          'fund',
+          'clause_ref',
+          'obligation_type',
+          'obligation_summary',
+          'trigger',
+          'frequency',
+          'deadline',
+          'owner',
+          'mfn_flag',
+          'consent_flag',
+          'notes',
+          'source_page',
+          'source_excerpt',
+          'confidence',
+          'confidence_rationale',
+          'carveouts',
+          'conditions',
+          'thresholds',
+          'lpa_section_ref',
+          'entity_layer',
+          'entity_rationale',
+        ],
       },
     },
-    required: ['obligations'],
   },
+  required: ['obligations'],
 };

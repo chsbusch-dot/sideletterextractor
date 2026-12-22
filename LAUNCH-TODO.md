@@ -40,7 +40,7 @@ registration is broken until then (the live build predates the env vars).
 - [ ] Upgrade Vercel CLI 54 → 59 (`npm i -g vercel@latest`); CLI 54's
       `env add … preview` cannot run non-interactively (see
       `scripts/provision-launch-env.sh`).
-- [ ] Evaluate `claude-opus-5` as the extraction default (same price as
-      `claude-opus-4-8`); verify forced `tool_choice` behavior before
-      switching, keep the Sonnet overload fallback.
+- [ ] Compare `claude-opus-5-5` (default since WOR-1705) with the old
+      `claude-opus-4-8` rows on a few real side letters, including run time
+      against the 165 s limit in `app/api/extract/route.ts`.
 - [ ] Watch Stripe Tax registration thresholds if sales pick up.
